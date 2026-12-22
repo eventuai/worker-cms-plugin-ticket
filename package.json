@@ -6,13 +6,15 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "selfhost:build": "node scripts/build-workerd.mjs",
+    "selfhost": "scripts/workerd.sh",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "kv:setup": "cms-plugin-kv-setup",
     "kv:setup:preview": "cms-plugin-kv-setup --preview"
   },
   "dependencies": {
-    "@lionrockjs/worker-cms-plugin": "0.3.7",
+    "@lionrockjs/worker-cms-plugin": "0.4.0",
     "@lionrockjs/worker-cms-plugin-decorator-credits": "0.1.0",
     "liquidjs": "^10.27.2"
   },
@@ -21,6 +23,6 @@
     "@types/node": "^26.1.2",
     "typescript": "^7.0.2",
     "vitest": "^4.1.10",
-    "wrangler": "^4.115.0"
+    "wrangler": "^4.171.0"
   }
 }

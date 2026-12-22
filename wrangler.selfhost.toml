@@ -1,0 +1,30 @@
+# Self-hosted config: run this plugin on the same server as a self-hosted CMS
+# on plain workerd (`npm run selfhost:build`, then `npm run selfhost`). See
+# README "Self-host next to the CMS". Never `wrangler deploy` this file.
+#
+# Differs from wrangler.toml only where self-hosting differs from Cloudflare:
+#   - no CMS_URL var: tenants come from TENANTS records (see README).
+name = "worker-cms-plugin-ticket"
+main = "src/index.ts"
+compatibility_date = "2026-07-14"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
+[assets]
+directory = "./views"
+binding = "VIEWS"
+run_worker_first = true
+
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
+# Stored on disk in .wrangler/state/v3. Keep this id: the tenant record copied
+# with `wrangler kv key put --local -c wrangler.selfhost.toml` lands under it.
+[[kv_namespaces]]
+binding = "TENANTS"
+id = "d5a3fa432b554d5aaa8b5f43bbec5e6e"
+
+[vars]
+# Only the listed CMS origin(s) may enroll through Admin → Plugins → Connect.
+# TENANT_ENROLL_ORIGINS = "https://cms.example.com"
+# PUBLIC_BASE_URL = "https://rsvp.example.com"
+# EMAIL_FROM = "tickets@example.com"
