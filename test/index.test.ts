@@ -667,3 +667,119 @@ describe('purchase links', () => {
     ));
   });
 });
+
+// The CMS masks names and addresses unless an administrator approved the plugin
+// for the page type and the signed-in user, if any, may see personal data.
+describe('buyers the CMS hides', () => {
+  const mask = (value: unknown, partial: boolean) => (partial && value ? 'a***@ex***e.com' : value ? '***' : value);
+
+  /** The fake host with its masking; `calls` holds the headers of every CMS call. */
+  function maskingCms(approved = true) {
+    const cms = new FakeCms();
+    const chain = seedEventChain(cms);
+    const stripe = stubFetch(cms);
+    const plain = globalThis.fetch;
+    const calls: Headers[] = [];
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const response = await plain(input, init);
+      if (!input.startsWith('https://cms.test')) return response;
+      const headers = new Headers(init?.headers);
+      calls.push(headers);
+      const partial = headers.get('x-mask-style') === 'partial';
+      const user = headers.get('x-acting-user-id');
+      if (approved && !partial && (user === null || headers.get('x-acting-user-token') === 'may-see')) return response;
+      const hide = (page: FakePage) => (page.lect.email ? { ...page, name: '***', lect: { ...page.lect, email: mask(page.lect.email, partial) } } : page);
+      const body = await response.json() as { page?: FakePage; pages?: FakePage[] };
+      return Response.json({ ...body, ...(body.page ? { page: hide(body.page) } : {}), ...(body.pages ? { pages: body.pages.map(hide) } : {}) });
+    });
+    return { cms, chain, stripe, calls };
+  }
+
+  const mail: Array<{ to: string }> = [];
+  const mailEnv = () => env({ EMAIL_FROM: 'tickets@example.com', EMAIL: { send: async (message) => { mail.push(message); } } });
+  const staff = (reveal: boolean) => ({ 'x-cms-user': JSON.stringify({ id: 7, name: '***', email: '***', role: 'editor', permissions: [], pii_reveal: reveal, acting_token: reveal ? 'may-see' : 'may-not' }) });
+  const press = async (path: string, reveal: boolean) => {
+    const response = await plugin.fetch(adminRequest(path, { method: 'POST', headers: staff(reveal) }), mailEnv());
+    return new URL(response.headers.get('location')!, 'https://cms.test').searchParams.get('flash');
+  };
+  const order = async ({ chain }: ReturnType<typeof maskingCms>, fields: Record<string, unknown>) => plugin.fetch(request('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({
+      event_id: chain.event.id, list_id: chain.list.id, guest_id: chain.guest.id, ticket_type_id: chain.type.id,
+      sig: await purchaseSig(chain.event.id, chain.list.id, chain.guest.id), quantity: 1, ...fields,
+    }),
+  }), mailEnv());
+  const orders = (cms: FakeCms) => [...cms.pages.values()].filter((page) => page.page_type === 'ticket_order');
+
+  afterEach(() => { mail.length = 0; vi.restoreAllMocks(); });
+
+  it('asks for the page types that hold buyers', async () => {
+    const manifest = await (await plugin.fetch(request('/__plugin/manifest'), env())).json() as { capabilities: string[] };
+    expect(manifest.capabilities).toEqual(['reveal:guest', 'reveal:ticket_order']);
+  });
+
+  it('charges and mails the real address once approved, never a mask', async () => {
+    const host = maskingCms();
+    expect((await order(host, { email: '***', payment_method: 'stripe' })).status).toBe(200);
+    expect(host.stripe.requests[0].params.get('customer_email')).toBe('ada@example.com');
+    host.chain.type.lect.price = '0';
+    await order(host, { email: '' });
+    expect(mail.map((message) => message.to)).toEqual(['ada@example.com']);
+    expect(orders(host.cms).map((page) => page.lect.email)).toEqual(['ada@example.com', 'ada@example.com']);
+    // Signed links act for nobody.
+    expect(host.calls.every((headers) => !headers.has('x-acting-user-id') && !headers.has('x-mask-style'))).toBe(true);
+  });
+
+  it('asks the buyer for an address the CMS hides, and shows them no mask', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const host = maskingCms(false);
+    const { event, list, guest } = host.chain;
+    const context = await (await plugin.fetch(request(`/api/checkout/${event.id}/${list.id}/${guest.id}/${await purchaseSig(event.id, list.id, guest.id)}`), env())).json();
+    expect(context).toMatchObject({ guest: { name: '', email: '' } });
+
+    const refused = await order(host, { email: '***', payment_method: 'stripe' });
+    expect([refused.status, await refused.json()]).toEqual([400, { error: 'Enter your email address.' }]);
+    expect(orders(host.cms)).toEqual([]);
+
+    await order(host, { email: 'typed@example.com', payment_method: 'stripe' });
+    expect(host.stripe.requests[0].params.get('customer_email')).toBe('typed@example.com');
+    host.chain.type.lect.price = '0';
+    const { order_url: url } = await (await order(host, { email: 'typed@example.com' })).json() as { order_url: string };
+    const status = await (await plugin.fetch(request(new URL(url).pathname.replace('/ticket/order', '/api/orders')), env())).json();
+    expect(status).toMatchObject({ status: 'paid', email: '' });
+    expect(mail).toEqual([]);
+  });
+
+  it('lets staff who may not see addresses record a payment, and says no ticket was sent', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const host = maskingCms();
+    await order(host, { payment_method: 'offline' });
+    const [page] = orders(host.cms);
+    const base = `/tickets/${host.chain.event.id}/orders`;
+    const read = async (path: string, reveal: boolean) => (await plugin.fetch(adminRequest(`${path}?json=1`, { headers: staff(reveal) }), mailEnv())).text();
+    host.calls.length = 0;
+
+    expect(await read(base, false)).toContain('a***@ex***e.com');
+    expect(JSON.parse(await read(`${base}/${page.id}`, false))).toMatchObject({ data: { emailHidden: true } });
+    expect(await press(`${base}/${page.id}/paid`, false)).toBe('Order marked as paid. Confirmation email not sent: the CMS hides the buyer’s email address.');
+    expect(await press(`${base}/${page.id}/resend`, false)).toContain('not sent');
+    expect(host.calls.every((headers) => headers.get('x-acting-user-id') === '7' && headers.get('x-acting-user-token') === 'may-not')).toBe(true);
+    expect(page.lect).toMatchObject({ status: 'paid', email: 'ada@example.com' });
+    expect(mail).toEqual([]);
+
+    expect(await read(base, true)).toContain('ada@example.com');
+    expect(await press(`${base}/${page.id}/resend`, true)).toBe('Confirmation email resent.');
+    expect(mail.map((message) => message.to)).toEqual(['ada@example.com']);
+  });
+
+  it('says so when a ticket email could not be sent', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const host = maskingCms();
+    await order(host, { payment_method: 'offline' });
+    const [page] = orders(host.cms);
+    const path = `/__plugin/admin/tickets/${host.chain.event.id}/orders/${page.id}/resend`;
+    const flash = async (overrides: Partial<TicketEnv>) => decodeURIComponent((await plugin.fetch(request(path, { method: 'POST', headers: { 'x-plugin-secret': SECRET } }), env(overrides))).headers.get('location')!);
+    expect(await flash({})).toContain('email is not set up');
+    expect(await flash({ EMAIL_FROM: 'tickets@example.com', EMAIL: { send: async () => { throw new Error('down'); } } })).toContain('could not be delivered');
+  });
+});

@@ -22,6 +22,7 @@ import {
   localized,
   orderStatus,
   pointer,
+  shown,
 } from './cms';
 import { verifyPayload } from './crypto';
 import {
@@ -65,8 +66,8 @@ export async function handleCheckoutContext(cms: CmsClient, env: TicketEnv, segm
   const saleable = types.map((type) => saleableType(type)).filter((type) => type.onSale);
 
   return json({
-    event: { id: chain.event.id, name: chain.event.name, description: localized(chain.event.lect, 'description') },
-    guest: { id: chain.guest.id, name: chain.guest.name, email: attr(chain.guest.lect, 'email') },
+    event: { id: chain.event.id, name: shown(chain.event.name), description: localized(chain.event.lect, 'description') },
+    guest: { id: chain.guest.id, name: shown(chain.guest.name), email: shown(attr(chain.guest.lect, 'email')) },
     stripe_enabled: settings ? attr(settings.lect, 'stripe_enabled') === 'true' : true,
     offline_enabled: settings ? attr(settings.lect, 'offline_enabled') === 'true' : true,
     types: saleable.map((type) => ({
@@ -153,8 +154,8 @@ export async function handleOrderStatus(cms: CmsClient, env: TicketEnv, segments
     total: intAttr(order.lect, 'total_amount'),
     total_label: formatAmount(intAttr(order.lect, 'total_amount'), currency),
     currency,
-    email: attr(order.lect, 'email'),
-    event: event ? { id: event.id, name: event.name } : null,
+    email: shown(attr(order.lect, 'email')),
+    event: event ? { id: event.id, name: shown(event.name) } : null,
     offline_instructions: settings ? localized(settings.lect, 'offline_instructions') : '',
   });
 }

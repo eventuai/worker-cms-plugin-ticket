@@ -19,10 +19,12 @@ import {
   formatAmount,
   history,
   intAttr,
+  isHidden,
   listByEvent,
   localized,
   orderStatus,
   pointer,
+  shown,
   withHistory,
   type CmsPage,
   type OrderStatus,
@@ -257,7 +259,10 @@ export async function createOrder(cms: CmsClient, env: TicketEnv, input: CreateO
     return { ok: false, status: 400, error: `Only ${type.remaining} left.` };
   }
 
-  const email = input.email.trim() || attr(chain.guest.lect, 'email');
+  const guestEmail = attr(chain.guest.lect, 'email');
+  const email = shown(input.email.trim()) || shown(guestEmail);
+  // Without an address the buyer would pay and never be sent the ticket.
+  if (!email && isHidden(guestEmail)) return { ok: false, status: 400, error: 'Enter your email address.' };
   const subtotal = type.price * quantity;
   const promo = await resolvePromo(cms, input.eventId, input.promoCode, type.currency, subtotal);
   if (promo.error) return { ok: false, status: 400, error: promo.error };
@@ -305,13 +310,14 @@ export async function createOrder(cms: CmsClient, env: TicketEnv, input: CreateO
     return { ok: true, orderCode: code, orderUrl: publicOrderUrl };
   }
 
+  const eventLabel = shown(chain.event.name) ? ` — ${chain.event.name}` : '';
   try {
     // With a promo the total may not divide evenly per unit, so charge one
     // line item for the exact total instead of a rounded per-unit price.
     const session = await createCheckoutSession(env, {
       name: promo.discount > 0
-        ? `${typePage.name} × ${quantity} — ${chain.event.name}`
-        : `${typePage.name} — ${chain.event.name}`,
+        ? `${typePage.name} × ${quantity}${eventLabel}`
+        : `${typePage.name}${eventLabel}`,
       currency: type.currency,
       unitAmount: promo.discount > 0 ? total : type.price,
       quantity: promo.discount > 0 ? 1 : quantity,
@@ -343,11 +349,10 @@ export async function createOrder(cms: CmsClient, env: TicketEnv, input: CreateO
 
 // ── Transitions ─────────────────────────────────────────────────────────────
 
-/** pending / pending_offline → paid. Idempotent; also writes the guest's QR + status. */
-export async function fulfillOrder(cms: CmsClient, env: TicketEnv, order: CmsPage, note: string): Promise<CmsPage> {
+/** pending / pending_offline → paid. Idempotent; also writes the guest's QR + status. Returns why no email was sent, if so. */
+export async function fulfillOrder(cms: CmsClient, env: TicketEnv, order: CmsPage, note: string): Promise<string> {
   const current = orderStatus(order.lect);
-  if (current === 'paid') return order;
-  if (current !== 'pending' && current !== 'pending_offline') return order;
+  if (current !== 'pending' && current !== 'pending_offline') return '';
 
   const updated = await cms.update(order.id, {
     lect: { status: 'paid', history: withHistory(order.lect, 'paid', note) },
@@ -362,8 +367,7 @@ export async function fulfillOrder(cms: CmsClient, env: TicketEnv, order: CmsPag
     }).catch((error) => console.error('[ticket] guest update failed', error));
   }
 
-  await sendConfirmationEmail(cms, env, updated).catch((error) => console.error('[ticket] confirmation email failed', error));
-  return updated;
+  return sendConfirmationEmail(cms, env, updated);
 }
 
 /** pending → expired (Stripe session lapsed). Releases inventory once. */
@@ -418,13 +422,25 @@ export async function markRefundedFromWebhook(cms: CmsClient, order: CmsPage): P
 
 // ── Confirmation email ──────────────────────────────────────────────────────
 
-export async function sendConfirmationEmail(cms: CmsClient, env: TicketEnv, order: CmsPage): Promise<void> {
+/** Sends the e-ticket. Returns '' once sent, else why it was not. */
+export async function sendConfirmationEmail(cms: CmsClient, env: TicketEnv, order: CmsPage): Promise<string> {
+  const problem = await emailTicket(cms, env, order).catch((error) => {
+    console.error('[ticket] confirmation email failed', error);
+    return 'Confirmation email not sent: it could not be delivered.';
+  });
+  if (problem) console.error(`[ticket] order ${order.id}: ${problem}`);
+  return problem;
+}
+
+async function emailTicket(cms: CmsClient, env: TicketEnv, order: CmsPage): Promise<string> {
   const to = attr(order.lect, 'email');
-  if (!to || !env.EMAIL || !env.EMAIL_FROM) return;
+  if (!to) return 'Confirmation email not sent: the order has no email address.';
+  if (isHidden(to)) return 'Confirmation email not sent: the CMS hides the buyer’s email address.';
+  if (!env.EMAIL || !env.EMAIL_FROM) return 'Confirmation email not sent: email is not set up.';
 
   const eventId = pageId(pointer(order.lect, 'event'));
   const event = eventId ? await cms.get(eventId).catch(() => null) : null;
-  const eventName = event?.name ?? 'the event';
+  const eventName = shown(event?.name ?? '') || 'the event';
   const code = attr(order.lect, 'order_code');
   const link = await orderUrl(env, code);
   const amount = formatAmount(intAttr(order.lect, 'total_amount'), attr(order.lect, 'currency') || DEFAULT_CURRENCY);
@@ -451,6 +467,7 @@ export async function sendConfirmationEmail(cms: CmsClient, env: TicketEnv, orde
     ].join('\n'),
     ...(replyTo ? { replyTo } : {}),
   });
+  return '';
 }
 
 function escapeHtml(value: string): string {
@@ -488,8 +505,8 @@ export async function handleOrdersAdmin(
     if (!access.canEdit) return forbidden();
     const detail = `${base}/orders/${order.id}`;
     if (action === 'paid') {
-      await fulfillOrder(cms, env, order, 'Offline payment confirmed by admin.');
-      return redirect(`${detail}?flash=${encodeURIComponent('Order marked as paid.')}`);
+      const problem = await fulfillOrder(cms, env, order, 'Offline payment confirmed by admin.');
+      return redirect(`${detail}?flash=${encodeURIComponent(`Order marked as paid. ${problem}`.trim())}`);
     }
     if (action === 'cancel') {
       const cancelled = await cancelOrder(cms, order, 'Cancelled by admin.');
@@ -500,8 +517,8 @@ export async function handleOrdersAdmin(
       return redirect(`${detail}?flash=${encodeURIComponent(result.ok ? 'Order refunded.' : `Refund failed: ${result.error}`)}`);
     }
     if (action === 'resend') {
-      await sendConfirmationEmail(cms, env, order);
-      return redirect(`${detail}?flash=${encodeURIComponent('Confirmation email resent.')}`);
+      const problem = await sendConfirmationEmail(cms, env, order);
+      return redirect(`${detail}?flash=${encodeURIComponent(problem || 'Confirmation email resent.')}`);
     }
     return new Response('not found', { status: 404 });
   }
@@ -590,6 +607,7 @@ async function orderDetail(
     statusClass: statusClass(status),
     method: attr(order.lect, 'payment_method'),
     email: attr(order.lect, 'email'),
+    emailHidden: isHidden(attr(order.lect, 'email')),
     promo: attr(order.lect, 'promo_code'),
     quantity: attr(order.lect, 'quantity'),
     typeName: type?.name ?? '',

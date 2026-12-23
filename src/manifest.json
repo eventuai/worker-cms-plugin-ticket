@@ -5,6 +5,7 @@
   "trustLevel": "trusted-ui",
   "autoTenant": true,
   "hooks": ["publish", "unpublish", "delete"],
+  "capabilities": ["reveal:guest", "reveal:ticket_order"],
   "nav": [
     { "label": "Tickets", "href": "tickets", "roles": ["admin", "editor", "moderator"] }
   ],

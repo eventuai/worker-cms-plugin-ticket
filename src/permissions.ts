@@ -53,6 +53,28 @@ function cmsUserPermissions(request: Request): string[] {
   }
 }
 
+/** The signed-in CMS user a request acts for, with the host's proof of who that is. */
+export interface Viewer {
+  id: string;
+  token: string;
+  /** May see personal data (`pii:reveal`). */
+  piiReveal: boolean;
+}
+
+export function viewerForRequest(request: Request): Viewer | undefined {
+  try {
+    const user = JSON.parse(request.headers.get('x-cms-user') ?? 'null') as { id?: unknown; acting_token?: unknown; pii_reveal?: unknown } | null;
+    if (!user) return undefined;
+    return {
+      id: String(user.id ?? ''),
+      token: typeof user.acting_token === 'string' ? user.acting_token : '',
+      piiReveal: user.pii_reveal === true,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export function forbidden(): Response {
   return new Response('Forbidden', { status: 403 });
 }

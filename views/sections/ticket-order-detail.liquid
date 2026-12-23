@@ -33,7 +33,7 @@
     <tbody class="divide-y divide-gray-100">
       <tr><td class="py-2 text-sm text-gray-500">Ticket type</td><td class="py-2 text-sm text-gray-700">{{ typeName }} × {{ quantity }}</td></tr>
       <tr><td class="py-2 text-sm text-gray-500">Guest</td><td class="py-2 text-sm text-gray-700">{% if guestHref != blank %}<a class="text-indigo-600 hover:text-indigo-800" href="{{ guestHref }}">{{ guestName }}</a>{% else %}{{ guestName }}{% endif %}</td></tr>
-      <tr><td class="py-2 text-sm text-gray-500">Email</td><td class="py-2 text-sm text-gray-700">{{ email }}</td></tr>
+      <tr><td class="py-2 text-sm text-gray-500">Email</td><td class="py-2 text-sm text-gray-700">{{ email }}{% if emailHidden %}<p class="mt-1 text-xs text-gray-500">The CMS hides this address, so the ticket cannot be emailed from here. That takes permission to see personal data, and an administrator's approval for this plugin under Plugins → Page types.</p>{% endif %}</td></tr>
       <tr><td class="py-2 text-sm text-gray-500">Unit price</td><td class="py-2 text-sm text-gray-700">{{ unit }}</td></tr>
       {% if promo != blank %}<tr><td class="py-2 text-sm text-gray-500">Promo</td><td class="py-2 text-sm text-gray-700"><code class="bg-gray-100 px-1 py-0.5 rounded text-xs font-mono">{{ promo }}</code> (−{{ discount }})</td></tr>{% endif %}
       <tr><td class="py-2 text-sm text-gray-500">Total</td><td class="py-2 text-sm font-semibold text-gray-900">{{ total }}</td></tr>

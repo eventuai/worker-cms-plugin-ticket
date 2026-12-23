@@ -24,6 +24,7 @@ import {
   withCredits,
   type CmsCreditMethods,
 } from '@lionrockjs/worker-cms-plugin-decorator-credits';
+import type { Viewer } from './permissions';
 
 /** Manifest id — must equal MANIFEST.id and the CMS-registered plugin id. */
 export const PLUGIN_ID = 'ticket';
@@ -48,16 +49,39 @@ export class CmsClient extends BaseCmsClient {
   declare chargeCredits: CmsCreditMethods['chargeCredits'];
   declare reportCreditUsage: CmsCreditMethods['reportCreditUsage'];
 
-  constructor(env: CmsClientEnv) {
+  /**
+   * With a viewer, every call proves who is signed in, so the host shows only
+   * the personal data they may see. Signed links and Stripe act for nobody.
+   */
+  constructor(env: CmsClientEnv, viewer?: Viewer) {
     super({
       cmsUrl: env.CMS_URL,
       pluginSecret: env.PLUGIN_SECRET,
       pluginId: PLUGIN_ID,
       // Every call carries the plugin secret, so a redirect is never followed.
-      fetcher: (input, init) => globalThis.fetch(input, { ...init, redirect: 'manual' }),
+      fetcher: (input, init) => {
+        const headers = new Headers(init?.headers);
+        if (viewer) {
+          headers.set('x-acting-user-id', viewer.id);
+          headers.set('x-acting-user-token', viewer.token);
+          // Enough of an address to tell buyers apart; isHidden() knows it for a mask.
+          if (!viewer.piiReveal) headers.set('x-mask-style', 'partial');
+        }
+        return globalThis.fetch(input, { ...init, headers, redirect: 'manual' });
+      },
     });
     return withCredits(this);
   }
+}
+
+/** A name or address the CMS masked (`***` or `co***n@ou***k.com`): nobody's, so never sent or stored. */
+export function isHidden(value: string): boolean {
+  return value.includes('***');
+}
+
+/** The value, or '' when the CMS masked it. */
+export function shown(value: string): string {
+  return isHidden(value) ? '' : value;
 }
 
 /** Order lifecycle states. `pending` = Stripe Checkout in flight. */

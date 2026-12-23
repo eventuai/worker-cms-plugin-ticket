@@ -11,7 +11,7 @@
 import { CmsClient, CmsApiError, CmsNotConfiguredError } from './cms';
 import { handleCheckoutContext, handleCreateOrder, handleOrderStatus, handleStripeWebhook } from './checkout';
 import { handleLinksAdmin, handleOrdersAdmin, type TicketEnv } from './orders';
-import { forbidden, ticketAdminAccessForRequest } from './permissions';
+import { forbidden, ticketAdminAccessForRequest, viewerForRequest } from './permissions';
 import { handleTicketsAdmin, pageId } from './tickets';
 import { adminView } from './templates/views';
 import {
@@ -133,7 +133,7 @@ async function handleAdmin(request: Request, env: TicketEnv, url: URL): Promise<
 
   let cms: CmsClient;
   try {
-    cms = new CmsClient(env);
+    cms = new CmsClient(env, viewerForRequest(request));
   } catch (error) {
     if (error instanceof CmsNotConfiguredError) {
       return adminView(env.VIEWS, 'Tickets', 'error', {

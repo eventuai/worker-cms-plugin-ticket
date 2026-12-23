@@ -57,6 +57,23 @@ Worker's HTTPS URL; configure its dedicated shared secret and approve its
 `writeTypes` (guest); set `PUBLIC_BASE_URL` in wrangler.toml to the worker-rsvp
 origin and `TICKET_PLUGIN_URL` on worker-rsvp to this Worker's origin.
 
+Under **Plugins → Ticketing → Page types**, also approve **See real names and
+contact details** for `guest` and `ticket_order`. The CMS otherwise sends `***`
+as every name and email, and then:
+
+- buyers must type their own email at checkout (it is no longer filled in)
+- no confirmation email is sent, though the buyer's order page still shows the
+  e-ticket
+
+Give `pii:reveal` to staff who confirm offline payments or resend tickets.
+Without it they see masked addresses and can still mark an order as paid, cancel
+or refund it, but the ticket is not emailed. The page says so, and someone with
+`pii:reveal` can then use **Resend email**.
+
+Offline orders placed while the CMS hid emails and Ticketing did not yet handle
+it may hold `***` as the buyer's email. Open the order page in the CMS as a user
+with `pii:reveal`, enter the right email, then use **Resend email**.
+
 The manifest is `trusted-ui` + `autoTenant`; CMS Connect enrolls the Worker into
 its `TENANTS` KV record. `CMS_URL` + `PLUGIN_SECRET` remain a single-tenant
 fallback for local development.
