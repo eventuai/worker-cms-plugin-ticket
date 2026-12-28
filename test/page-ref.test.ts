@@ -48,7 +48,7 @@ describe.each(FORMS)('pages named by %s', (_name, ref) => {
     expect((await link(ref(8), ref(12), ref(34))).status).toBe(404); // a list of another event
   });
 
-  it('places an order, whose pointers are still ids', async () => {
+  it('places an order, whose pointers are ids on a CMS without uuids', async () => {
     const cms = setup(ref);
     const body = { event_id: ref(7), list_id: ref(12), guest_id: ref(34), sig: await sign(ref(7), ref(12), ref(34)) };
     const response = await order({ ...body, ticket_type_id: ref(41) });
@@ -100,4 +100,38 @@ it('checks the signature over the names in the link, not over the pages', async 
 it('answers not found for an event that does not exist', async () => {
   setup(String);
   expect((await admin(uuidOf(99))).status).toBe(404);
+});
+
+describe('on a CMS with uuids', () => {
+  const to = { ...env, CMS_URL: 'https://uuids.test' };
+  const post = (path: string, form: Record<string, string>) => plugin.fetch(new Request(`https://ticket.test/__plugin/admin/tickets/${path}`, {
+    method: 'POST', body: new URLSearchParams(form), headers: { 'x-plugin-secret': KEY },
+  }), to);
+  const withUuids = () => cmsDouble([
+    page(7, 'event'), page(12, 'mail_list', { _pointers: { event: '7' } }), page(34, 'guest', { email: 'ada@example.com', _pointers: { mail_list: '12' } }),
+    page(41, 'ticket_type', { active: 'true', price: '1000', currency: 'hkd', _pointers: { event: '7' } }),
+  ], (url) => url.pathname.endsWith('/protocol') ? Response.json({ version: 1, modules: ['pages', 'uuids'] }) : undefined);
+
+  it('places an order that names its pages by uuid', async () => {
+    const cms = withUuids();
+    const body = { event_id: '7', list_id: '12', guest_id: '34', sig: await sign('7', '12', '34'), ticket_type_id: 41, quantity: 1, payment_method: 'offline' };
+    expect((await plugin.fetch(new Request('https://ticket.test/api/orders', { method: 'POST', body: JSON.stringify(body) }), to)).status).toBe(200);
+    expect(cms.writes[0].body.lect._pointers).toEqual({ event: uuidOf(7), mail_list: uuidOf(12), guest: uuidOf(34), ticket_type: uuidOf(41) });
+  });
+
+  it('gives guests purchase links with uuids, that open', async () => {
+    const cms = withUuids();
+    await post('7/links', { list_id: '12' });
+    const refs = [7, 12, 34].map(uuidOf);
+    expect(cms.find(34)!.lect.ticket_url.split('?')[0]).toBe(`https://rsvp.test/ticket/buy/${refs.join('/')}/${await sign(...refs)}`);
+    const opened = await plugin.fetch(new Request(`https://ticket.test/api/checkout/${refs.join('/')}/${await sign(...refs)}`), to);
+    expect(opened.status).toBe(200);
+  });
+
+  it('adds ticket types and settings to the event', async () => {
+    const cms = withUuids();
+    await post('7/types/new', { name: 'VIP', price: '10', currency: 'hkd' });
+    await post('7/settings', { offline_enabled: 'on' });
+    expect(cms.writes.map(({ body }) => [body.page_type, body.lect._pointers])).toEqual([['ticket_type', { event: uuidOf(7) }], ['ticket_settings', { event: uuidOf(7) }]]);
+  });
 });

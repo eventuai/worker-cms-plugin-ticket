@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "trustLevel": "trusted-ui",
   "autoTenant": true,
+  "uuids": true,
   "hooks": ["publish", "unpublish", "delete"],
   "capabilities": ["reveal:guest", "reveal:ticket_order"],
   "nav": [

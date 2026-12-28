@@ -317,7 +317,7 @@ async function createChild(request: Request, cms: CmsClient, event: CmsPage, con
       _type: config.pageType,
       name: { en: input.name },
       ...input.attrs,
-      _pointers: { event: String(event.id) },
+      _pointers: { event: await cms.refOf(event.id) },
     },
   });
   return redirect(`${base}?flash=${encodeURIComponent(`Created ${config.label} “${input.name}”.`)}`);
@@ -381,7 +381,7 @@ async function saveSettings(request: Request, cms: CmsClient, event: CmsPage): P
     await cms.create({
       page_type: 'ticket_settings',
       name: `Ticket settings — ${event.name}`,
-      lect: { _type: 'ticket_settings', ...attrs, _pointers: { event: String(event.id) } },
+      lect: { _type: 'ticket_settings', ...attrs, _pointers: { event: await cms.refOf(event.id) } },
     });
   }
   return redirect(`${ADMIN_BASE}/tickets/${event.id}?flash=${encodeURIComponent('Settings saved.')}`);

@@ -143,6 +143,7 @@ class FakeCms {
       return Response.json({ pages, total: pages.length });
     }
 
+    if (url.pathname.endsWith('/protocol')) return Response.json({ error: 'not_found' }, { status: 404 });
     return Response.json({ error: 'unhandled' }, { status: 500 });
   }
 }

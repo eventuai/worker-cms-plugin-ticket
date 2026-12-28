@@ -29,6 +29,7 @@ import {
   type CmsPage,
   type OrderStatus,
 } from './cms';
+import { nameOf } from './page-ref';
 import { signPayload, verifyPayload } from './crypto';
 import { forbidden, type TicketAdminAccess } from './permissions';
 import { createCheckoutSession, createRefund, StripeError, type StripeEnv } from './stripe';
@@ -87,7 +88,7 @@ export function orderPayload(orderCode: string): string {
   return `tko:${orderCode}`;
 }
 
-export async function purchaseUrl(env: TicketEnv, eventId: number, listId: number, guestId: number): Promise<string> {
+export async function purchaseUrl(env: TicketEnv, eventId: string, listId: string, guestId: string): Promise<string> {
   const base = (env.PUBLIC_BASE_URL ?? '').replace(/\/+$/, '');
   const signature = await signPayload(ticketSignKey(env), purchasePayload(eventId, listId, guestId));
   return `${base}/ticket/buy/${eventId}/${listId}/${guestId}/${signature}${tenantSuffix(env)}`;
@@ -268,6 +269,7 @@ export async function createOrder(cms: CmsClient, env: TicketEnv, input: CreateO
   const total = subtotal - promo.discount;
 
   const code = newOrderCode();
+  const uuids = await cms.takesUuids();
   const status: OrderStatus = input.paymentMethod === 'offline' ? 'pending_offline' : 'pending';
   const order = await cms.create({
     page_type: 'ticket_order',
@@ -286,10 +288,10 @@ export async function createOrder(cms: CmsClient, env: TicketEnv, input: CreateO
       email,
       history: [{ status, date: new Date().toISOString(), message: `Order created (${input.paymentMethod}).` }],
       _pointers: {
-        event: String(input.eventId),
-        mail_list: String(input.listId),
-        guest: String(input.guestId),
-        ticket_type: String(typePage.id),
+        event: nameOf(chain.event, uuids),
+        mail_list: nameOf(chain.list, uuids),
+        guest: nameOf(chain.guest, uuids),
+        ticket_type: nameOf(typePage, uuids),
       },
     },
   });
@@ -660,9 +662,10 @@ export async function handleLinksAdmin(
     // Sequential per-guest updates: each write is one CMS subrequest, mirroring
     // the events plugin's import chunking to stay inside the request budget.
     const { pages: guests } = await cms.list('guest', { pointer: { key: 'mail_list', value: String(list.id) }, limit: 500 });
+    const uuids = await cms.takesUuids();
     let minted = 0;
     for (const guest of guests) {
-      const link = await purchaseUrl(env, event.id, list.id, guest.id);
+      const link = await purchaseUrl(env, nameOf(event, uuids), nameOf(list, uuids), nameOf(guest, uuids));
       if (attr(guest.lect, 'ticket_url') === link) continue;
       await cms.update(guest.id, { lect: { ticket_url: link } });
       minted += 1;
