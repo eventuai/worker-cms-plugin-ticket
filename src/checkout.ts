@@ -39,7 +39,7 @@ import {
   type TicketEnv,
 } from './orders';
 import { getCheckoutSession, verifyStripeWebhook } from './stripe';
-import { pageId, settingsForEvent, DEFAULT_CURRENCY } from './tickets';
+import { settingsForEvent, DEFAULT_CURRENCY } from './tickets';
 
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
@@ -48,16 +48,17 @@ function json(data: unknown, status = 200): Response {
 // ── GET /api/checkout/:eventId/:listId/:guestId/:sig ───────────────────────
 
 export async function handleCheckoutContext(cms: CmsClient, env: TicketEnv, segments: string[]): Promise<Response> {
-  const [eventId, listId, guestId] = segments.slice(0, 3).map((value) => pageId(value));
-  const signature = segments[3] ?? '';
+  const [eventRef, listRef, guestRef, signature] = segments;
   const signKey = ticketSignKey(env);
-  if (!eventId || !listId || !guestId || !signature || !signKey) return json({ error: 'not found' }, 404);
-  if (!(await verifyPayload(signKey, purchasePayload(eventId, listId, guestId), signature))) {
+  if (!signature || !signKey) return json({ error: 'not found' }, 404);
+  // Each page is named by id or by uuid. The signature covers the text of the link.
+  if (!(await verifyPayload(signKey, purchasePayload(eventRef, listRef, guestRef), signature))) {
     return json({ error: 'not found' }, 404);
   }
 
-  const chain = await verifiedGuest(cms, eventId, listId, guestId);
-  if (!chain) return json({ error: 'not found' }, 404);
+  const [eventId, listId, guestId] = await Promise.all([cms.idOf(eventRef), cms.idOf(listRef), cms.idOf(guestRef)]);
+  const chain = eventId && listId && guestId ? await verifiedGuest(cms, eventId, listId, guestId) : null;
+  if (!eventId || !chain) return json({ error: 'not found' }, 404);
 
   const [types, settings] = await Promise.all([
     listByEvent(cms, 'ticket_type', eventId),
@@ -100,15 +101,16 @@ export async function handleCreateOrder(request: Request, cms: CmsClient, env: T
   const body = await request.json().catch(() => null) as OrderRequestBody | null;
   if (!body || !ticketSignKey(env)) return json({ error: 'bad request' }, 400);
 
-  const eventId = pageId(body.event_id);
-  const listId = pageId(body.list_id);
-  const guestId = pageId(body.guest_id);
-  const ticketTypeId = pageId(body.ticket_type_id);
   const signature = typeof body.sig === 'string' ? body.sig : '';
-  if (!eventId || !listId || !guestId || !ticketTypeId || !signature) return json({ error: 'bad request' }, 400);
-  if (!(await verifyPayload(ticketSignKey(env), purchasePayload(eventId, listId, guestId), signature))) {
+  if (!body.event_id || !body.list_id || !body.guest_id || !body.ticket_type_id || !signature) return json({ error: 'bad request' }, 400);
+  const payload = purchasePayload(String(body.event_id), String(body.list_id), String(body.guest_id));
+  if (!(await verifyPayload(ticketSignKey(env), payload, signature))) {
     return json({ error: 'not found' }, 404);
   }
+  const [eventId, listId, guestId, ticketTypeId] = await Promise.all([
+    cms.idOf(body.event_id), cms.idOf(body.list_id), cms.idOf(body.guest_id), cms.idOf(body.ticket_type_id),
+  ]);
+  if (!eventId || !listId || !guestId || !ticketTypeId) return json({ error: 'not found' }, 404);
 
   const result = await createOrder(cms, env, {
     eventId,
@@ -140,7 +142,7 @@ export async function handleOrderStatus(cms: CmsClient, env: TicketEnv, segments
   const order = await orderByCode(cms, code);
   if (!order) return json({ error: 'not found' }, 404);
 
-  const eventId = pageId(pointer(order.lect, 'event'));
+  const eventId = await cms.idOf(pointer(order.lect, 'event'));
   const [event, settings] = await Promise.all([
     eventId ? cms.get(eventId).catch(() => null) : null,
     eventId ? settingsForEvent(cms, eventId) : null,
@@ -170,7 +172,7 @@ export async function handleStripeWebhook(request: Request, cms: CmsClient, env:
   try {
     if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.expired') {
       const session = event.data.object as { id?: unknown; client_reference_id?: unknown; payment_intent?: unknown };
-      const orderId = pageId(session.client_reference_id);
+      const orderId = await cms.idOf(session.client_reference_id);
       if (!orderId) return new Response('ok');
       const order = await cms.get(orderId).catch(() => null);
       if (!order || order.page_type !== 'ticket_order') return new Response('ok');
@@ -197,7 +199,7 @@ export async function handleStripeWebhook(request: Request, cms: CmsClient, env:
       // Resolve the order via the session that owns this payment intent.
       const sessions = await listSessionsForPaymentIntent(env, paymentIntent);
       for (const session of sessions) {
-        const orderId = pageId(session.client_reference_id);
+        const orderId = await cms.idOf(session.client_reference_id);
         if (!orderId) continue;
         const order = await cms.get(orderId).catch(() => null);
         if (order && order.page_type === 'ticket_order') await markRefundedFromWebhook(cms, order);

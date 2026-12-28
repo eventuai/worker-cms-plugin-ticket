@@ -7,7 +7,6 @@
 // ============================================================
 
 import {
-  CmsClient as BaseCmsClient,
   attr,
   compareByWeightThenName,
   items,
@@ -24,6 +23,7 @@ import {
   withCredits,
   type CmsCreditMethods,
 } from '@lionrockjs/worker-cms-plugin-decorator-credits';
+import { PageRefClient } from './page-ref';
 import type { Viewer } from './permissions';
 
 /** Manifest id — must equal MANIFEST.id and the CMS-registered plugin id. */
@@ -43,7 +43,7 @@ export {
   type CmsPageInput,
 };
 
-export class CmsClient extends BaseCmsClient {
+export class CmsClient extends PageRefClient {
   declare credits: CmsCreditMethods['credits'];
   declare creditQuote: CmsCreditMethods['creditQuote'];
   declare chargeCredits: CmsCreditMethods['chargeCredits'];

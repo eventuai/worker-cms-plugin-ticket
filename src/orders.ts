@@ -32,7 +32,7 @@ import {
 import { signPayload, verifyPayload } from './crypto';
 import { forbidden, type TicketAdminAccess } from './permissions';
 import { createCheckoutSession, createRefund, StripeError, type StripeEnv } from './stripe';
-import { ADMIN_BASE, DEFAULT_CURRENCY, pageId, settingsForEvent, text } from './tickets';
+import { ADMIN_BASE, DEFAULT_CURRENCY, settingsForEvent, text } from './tickets';
 import { adminView } from './templates/views';
 import { redirect } from '@lionrockjs/worker-cms-plugin';
 
@@ -149,8 +149,7 @@ export async function verifiedGuest(
 ): Promise<{ event: CmsPage; list: CmsPage; guest: CmsPage } | null> {
   const [event, list, guest] = await Promise.all([cms.get(eventId), cms.get(listId), cms.get(guestId)]);
   if (event.page_type !== 'event' || list.page_type !== 'mail_list' || guest.page_type !== 'guest') return null;
-  if (pointer(list.lect, 'event') !== String(eventId)) return null;
-  if (pointer(guest.lect, 'mail_list') !== String(listId)) return null;
+  if (!(await cms.pointsTo(list, 'event', event.id)) || !(await cms.pointsTo(guest, 'mail_list', list.id))) return null;
   return { event, list, guest };
 }
 
@@ -212,7 +211,7 @@ export function releaseInventory(cms: CmsClient, order: CmsPage): Promise<void> 
 }
 
 async function adjustOrderInventory(cms: CmsClient, order: CmsPage, sign: 1 | -1): Promise<void> {
-  const typeId = pageId(pointer(order.lect, 'ticket_type'));
+  const typeId = await cms.idOf(pointer(order.lect, 'ticket_type'));
   if (!typeId) return;
   const type = await cms.get(typeId).catch(() => null);
   if (!type || type.page_type !== 'ticket_type') return;
@@ -247,7 +246,7 @@ export async function createOrder(cms: CmsClient, env: TicketEnv, input: CreateO
   if (input.paymentMethod === 'offline' && !offlineEnabled) return { ok: false, status: 400, error: 'Offline payment is not available for this event.' };
 
   const typePage = await cms.get(input.ticketTypeId).catch(() => null);
-  if (!typePage || typePage.page_type !== 'ticket_type' || pointer(typePage.lect, 'event') !== String(input.eventId)) {
+  if (!typePage || typePage.page_type !== 'ticket_type' || !(await cms.pointsTo(typePage, 'event', input.eventId))) {
     return { ok: false, status: 404, error: 'Unknown ticket type.' };
   }
   const type = saleableType(typePage);
@@ -358,7 +357,7 @@ export async function fulfillOrder(cms: CmsClient, env: TicketEnv, order: CmsPag
     lect: { status: 'paid', history: withHistory(order.lect, 'paid', note) },
   });
 
-  const guestId = pageId(pointer(order.lect, 'guest'));
+  const guestId = await cms.idOf(pointer(order.lect, 'guest'));
   if (guestId) {
     // The order code becomes the guest's third-party QR string, so the events
     // plugin's existing check-in scanner resolves the holder without changes.
@@ -438,7 +437,7 @@ async function emailTicket(cms: CmsClient, env: TicketEnv, order: CmsPage): Prom
   if (isHidden(to)) return 'Confirmation email not sent: the CMS hides the buyer’s email address.';
   if (!env.EMAIL || !env.EMAIL_FROM) return 'Confirmation email not sent: email is not set up.';
 
-  const eventId = pageId(pointer(order.lect, 'event'));
+  const eventId = await cms.idOf(pointer(order.lect, 'event'));
   const event = eventId ? await cms.get(eventId).catch(() => null) : null;
   const eventName = shown(event?.name ?? '') || 'the event';
   const code = attr(order.lect, 'order_code');
@@ -493,10 +492,10 @@ export async function handleOrdersAdmin(
 
   if (!segments.length) return ordersList(cms, views, event, url, jsonOnly);
 
-  const orderId = pageId(segments[0]);
+  const orderId = await cms.idOf(segments[0]);
   if (!orderId) return new Response('not found', { status: 404 });
   const order = await cms.get(orderId);
-  if (order.page_type !== 'ticket_order' || pointer(order.lect, 'event') !== String(event.id)) {
+  if (order.page_type !== 'ticket_order' || !(await cms.pointsTo(order, 'event', event.id))) {
     return new Response('not found', { status: 404 });
   }
 
@@ -590,8 +589,8 @@ async function orderDetail(
   const base = `${ADMIN_BASE}/tickets/${event.id}`;
   const detail = `${base}/orders/${order.id}`;
   const status = orderStatus(order.lect);
-  const guestId = pageId(pointer(order.lect, 'guest'));
-  const typeId = pageId(pointer(order.lect, 'ticket_type'));
+  const guestId = await cms.idOf(pointer(order.lect, 'guest'));
+  const typeId = await cms.idOf(pointer(order.lect, 'ticket_type'));
   const [guest, type] = await Promise.all([
     guestId ? cms.get(guestId).catch(() => null) : null,
     typeId ? cms.get(typeId).catch(() => null) : null,
@@ -654,7 +653,7 @@ export async function handleLinksAdmin(
       return redirect(`${base}/links?flash=${encodeURIComponent('Set PUBLIC_BASE_URL and PLUGIN_SECRET before minting links.')}`);
     }
     const form = await request.formData();
-    const listId = pageId(text(form, 'list_id'));
+    const listId = await cms.idOf(text(form, 'list_id'));
     const list = lists.find((candidate) => candidate.id === listId);
     if (!list) return redirect(`${base}/links?flash=${encodeURIComponent('Choose a guest list.')}`);
 

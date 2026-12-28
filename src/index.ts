@@ -12,7 +12,7 @@ import { CmsClient, CmsApiError, CmsNotConfiguredError } from './cms';
 import { handleCheckoutContext, handleCreateOrder, handleOrderStatus, handleStripeWebhook } from './checkout';
 import { handleLinksAdmin, handleOrdersAdmin, type TicketEnv } from './orders';
 import { forbidden, ticketAdminAccessForRequest, viewerForRequest } from './permissions';
-import { handleTicketsAdmin, pageId } from './tickets';
+import { handleTicketsAdmin } from './tickets';
 import { adminView } from './templates/views';
 import {
   handleTenantEnroll,
@@ -152,7 +152,7 @@ async function handleAdmin(request: Request, env: TicketEnv, url: URL): Promise<
     if (section === 'tickets') {
       // /tickets/<eventId>/orders|links dispatch here (they need env for
       // Stripe/email); everything else lives in tickets.ts.
-      const eventId = pageId(segments[1]);
+      const eventId = await cms.idOf(segments[1]);
       const sub = segments[2] ?? '';
       if (eventId && (sub === 'orders' || sub === 'links')) {
         const event = await cms.get(eventId);

@@ -42,7 +42,7 @@ export async function handleTicketsAdmin(
 ): Promise<Response> {
   if (!segments.length) return eventsIndex(cms, views, jsonOnly);
 
-  const eventId = pageId(segments[0]);
+  const eventId = await cms.idOf(segments[0]);
   if (!eventId) return new Response('not found', { status: 404 });
   const event = await cms.get(eventId);
   if (event.page_type !== 'event') return new Response('not found', { status: 404 });
@@ -264,10 +264,10 @@ async function handleCrud(
     return crudForm(views, event, config, access, undefined, jsonOnly);
   }
 
-  const childId = pageId(segments[0]);
+  const childId = await cms.idOf(segments[0]);
   if (!childId) return new Response('not found', { status: 404 });
   const child = await cms.get(childId);
-  if (child.page_type !== config.pageType || childPointer(child) !== String(event.id)) {
+  if (child.page_type !== config.pageType || !(await cms.pointsTo(child, 'event', event.id))) {
     return new Response('not found', { status: 404 });
   }
 
@@ -281,12 +281,6 @@ async function handleCrud(
     return updateChild(request, cms, event, child, config);
   }
   return crudForm(views, event, config, access, child, jsonOnly);
-}
-
-function childPointer(page: CmsPage): string {
-  const pointers = page.lect._pointers;
-  if (!pointers || typeof pointers !== 'object' || Array.isArray(pointers)) return '';
-  return String((pointers as Record<string, unknown>).event ?? '');
 }
 
 async function crudForm(
@@ -394,11 +388,6 @@ async function saveSettings(request: Request, cms: CmsClient, event: CmsPage): P
 }
 
 // ── Shared form helpers ─────────────────────────────────────────────────────
-
-export function pageId(value: unknown): number | null {
-  const id = typeof value === 'number' ? value : Number(value);
-  return Number.isInteger(id) && id > 0 ? id : null;
-}
 
 export function text(form: FormData, key: string): string {
   const value = form.get(key);
