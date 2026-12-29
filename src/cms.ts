@@ -1,3 +1,4 @@
+import { signedCmsFetch } from '@lionrockjs/worker-cms-plugin';
 // ============================================================
 // Ticket plugin CMS bridge.
 //
@@ -67,7 +68,7 @@ export class CmsClient extends PageRefClient {
           // Enough of an address to tell buyers apart; isHidden() knows it for a mask.
           if (!viewer.piiReveal) headers.set('x-mask-style', 'partial');
         }
-        return globalThis.fetch(input, { ...init, headers, redirect: 'manual' });
+        return signedCmsFetch(env.PLUGIN_SECRET, input, { ...init, headers, redirect: 'manual' });
       },
     });
     return withCredits(this);

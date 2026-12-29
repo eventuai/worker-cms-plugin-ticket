@@ -176,3 +176,5 @@ async function handleAdmin(request: Request, env: TicketEnv, url: URL): Promise<
     throw error;
   }
 }
+
+export { CmsReplay } from '@lionrockjs/worker-cms-plugin';

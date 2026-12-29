@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signPayload } from '../src/crypto';
-import worker from '../src/index';
+import worker from './signed-worker';
 import { cmsDouble, FORMS, page, uuidOf } from './cms-double';
 
 const KEY = 'shared';

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { currencyDecimals, formatAmount, history, toMinorUnits } from '../src/cms';
 import { signPayload } from '../src/crypto';
-import worker from '../src/index';
+import worker from './signed-worker';
 import type { TicketEnv } from '../src/orders';
 
 const plugin = worker as { fetch(request: Request, env: TicketEnv): Promise<Response> };

@@ -28,3 +28,11 @@ id = "d5a3fa432b554d5aaa8b5f43bbec5e6e"
 # TENANT_ENROLL_ORIGINS = "https://cms.example.com"
 # PUBLIC_BASE_URL = "https://rsvp.example.com"
 # EMAIL_FROM = "tickets@example.com"
+
+[[durable_objects.bindings]]
+name = "CMS_REPLAY"
+class_name = "CmsReplay"
+
+[[migrations]]
+tag = "cms-replay-v1"
+new_sqlite_classes = ["CmsReplay"]

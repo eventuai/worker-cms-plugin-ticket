@@ -49,7 +49,7 @@ export function cmsDouble(pages: TestPage[], extra?: (url: URL, init: RequestIni
     const params = url.searchParams;
     if (path === '/pages/publish') return Response.json({ published: body.ids, errors: [] });
     if (path === '/pages/batch' && method === 'POST') return Response.json({ created: body.pages.map(create), errors: [], count: body.pages.length });
-    if (path === '/pages/batch' && method === 'DELETE') {
+    if (path === '/pages/delete-batch' && method === 'POST') {
       for (const id of body.ids) pages.splice(pages.indexOf(find(String(id))!), 1);
       return Response.json({ errors: [], count: body.ids.length });
     }
