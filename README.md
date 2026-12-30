@@ -57,8 +57,8 @@ Worker's HTTPS URL; configure its dedicated shared secret and approve its
 `writeTypes` (guest); set `PUBLIC_BASE_URL` in wrangler.toml to the worker-rsvp
 origin and `TICKET_PLUGIN_URL` on worker-rsvp to this Worker's origin.
 
-Under **Plugins → Ticketing → Page types**, also approve **See real names and
-contact details** for `guest` and `ticket_order`. The CMS otherwise sends `***`
+Under **Plugins → Ticketing → Page types**, also approve **See personal data (PII and
+SPI)** for `guest` and `ticket_order`. The CMS otherwise sends `***`
 as every name and email, and then:
 
 - buyers must type their own email at checkout (it is no longer filled in)
