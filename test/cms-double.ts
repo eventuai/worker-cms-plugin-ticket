@@ -41,6 +41,7 @@ export function cmsDouble(pages: TestPage[], extra?: (url: URL, init: RequestIni
     const url = new URL(input instanceof Request ? input.url : input);
     const own = extra?.(url, init);
     if (own) return own;
+    if (url.pathname === '/__cms/protocol') return Response.json({ version: 1, modules: null, security: { version: 1, capabilities: ['scoped-service-identity'] } });
     const path = url.pathname.replace('/__cms', '');
     const method = init.method ?? 'GET';
     const body = init.body ? JSON.parse(String(init.body)) : null;

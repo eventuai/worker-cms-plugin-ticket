@@ -90,7 +90,14 @@ export default {
 
       let cms: CmsClient;
       try {
-        cms = new CmsClient(env);
+        const job = request.method !== 'POST' ? null
+          : path === '/api/orders' ? 'SERVICE_TOKEN_ORDERS'
+          : path === '/webhook/stripe' ? 'SERVICE_TOKEN_STRIPE' : null;
+        const proof = job ? tenant.vars[job] ?? (tenant.legacy ? baseEnv[job] : undefined) : undefined;
+        if (job && (typeof proof !== 'string' || !/^[A-Za-z0-9_-]{43,128}$/.test(proof))) {
+          return Response.json({ error: 'temporarily unavailable' }, { status: 503 });
+        }
+        cms = new CmsClient(env, undefined, proof, job === 'SERVICE_TOKEN_ORDERS');
       } catch (error) {
         if (error instanceof CmsNotConfiguredError) return new Response('not found', { status: 404 });
         throw error;

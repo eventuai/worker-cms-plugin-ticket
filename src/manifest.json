@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "protocolVersion": 1,
   "protocolDraft": 1,
+  "requiresSecurity": ["scoped-service-identity"],
   "trustLevel": "trusted-ui",
   "autoTenant": true,
   "uuids": true,

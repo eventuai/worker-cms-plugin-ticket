@@ -47,6 +47,8 @@ export interface OutboundEmail {
 }
 
 export interface TicketEnv extends StripeEnv {
+  SERVICE_TOKEN_ORDERS?: string;
+  SERVICE_TOKEN_STRIPE?: string;
   PLUGIN_SECRET?: string;
   CMS_URL?: string;
   /** Multi-tenant registry: `tenant:<cms origin>` → TenantConfig JSON. When

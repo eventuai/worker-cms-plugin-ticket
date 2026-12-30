@@ -25,6 +25,8 @@ function views(): Fetcher {
 
 function env(overrides: Partial<TicketEnv> = {}): TicketEnv {
   return {
+    SERVICE_TOKEN_ORDERS: 'o'.repeat(43),
+    SERVICE_TOKEN_STRIPE: 's'.repeat(43),
     VIEWS: views(),
     CMS_URL: 'https://cms.test',
     PLUGIN_SECRET: SECRET,
@@ -143,7 +145,7 @@ class FakeCms {
       return Response.json({ pages, total: pages.length });
     }
 
-    if (url.pathname.endsWith('/protocol')) return Response.json({ error: 'not_found' }, { status: 404 });
+    if (url.pathname.endsWith('/protocol')) return Response.json({ version: 1, modules: null, security: { version: 1, capabilities: ['scoped-service-identity'] } });
     return Response.json({ error: 'unhandled' }, { status: 500 });
   }
 }
@@ -783,4 +785,14 @@ describe('buyers the CMS hides', () => {
     expect(await flash({})).toContain('email is not set up');
     expect(await flash({ EMAIL_FROM: 'tickets@example.com', EMAIL: { send: async () => { throw new Error('down'); } } })).toContain('could not be delivered');
   });
+});
+
+it('does not borrow another job grant for an order or Stripe webhook', async () => {
+  const network = vi.fn();
+  vi.stubGlobal('fetch', network);
+  for (const [path, key] of [['/api/orders', 'SERVICE_TOKEN_ORDERS'], ['/webhook/stripe', 'SERVICE_TOKEN_STRIPE']]) {
+    const response = await plugin.fetch(request(path, { method: 'POST', body: '{}' }), env({ [key]: '' }));
+    expect(response.status).toBe(503);
+  }
+  expect(network).not.toHaveBeenCalled();
 });

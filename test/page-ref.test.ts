@@ -11,7 +11,7 @@ const VIEWS = { fetch: async (input: RequestInfo | URL) => {
   const { pathname } = new URL(input instanceof Request ? input.url : input);
   return readFile(fileURLToPath(new URL(`../views${pathname}`, import.meta.url).href), 'utf8').then((body) => new Response(body), () => new Response('', { status: 404 }));
 } } as unknown as Fetcher;
-const env = { VIEWS, CMS_URL: 'https://cms.test', PLUGIN_SECRET: KEY, PUBLIC_BASE_URL: 'https://rsvp.test', STRIPE_SECRET_KEY: 'sk', STRIPE_WEBHOOK_SECRET: 'whsec' };
+const env = { SERVICE_TOKEN_ORDERS: 'o'.repeat(43), SERVICE_TOKEN_STRIPE: 's'.repeat(43), VIEWS, CMS_URL: 'https://cms.test', PLUGIN_SECRET: KEY, PUBLIC_BASE_URL: 'https://rsvp.test', STRIPE_SECRET_KEY: 'sk', STRIPE_WEBHOOK_SECRET: 'whsec' };
 const plugin = worker as { fetch(request: Request, env: unknown): Promise<Response> };
 const call = (path: string, init?: RequestInit) => plugin.fetch(new Request(`https://ticket.test${path}`, init), env);
 const admin = (path: string, form?: Record<string, string>) => call(`/__plugin/admin/tickets/${path}`, {
@@ -37,6 +37,20 @@ const sign = (...refs: string[]) => signPayload(KEY, `tkt:${refs.join(':')}`);
 const order = (body: Record<string, unknown>) => call('/api/orders', { method: 'POST', body: JSON.stringify({ quantity: 1, payment_method: 'offline', ...body }) });
 afterEach(() => vi.unstubAllGlobals());
 
+function expectJobRequests(token: string, publicOrder: boolean) {
+  let writes = 0;
+  for (const [input, init] of vi.mocked(fetch).mock.calls) {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const headers = new Headers(init?.headers);
+    const page = url.origin === 'https://cms.test' && url.pathname.startsWith('/__cms/pages');
+    const write = page && init?.method !== 'GET';
+    if (write) writes++;
+    expect(headers.get('x-cms-service-token'), url.pathname).toBe(page && (write || !publicOrder) ? token : null);
+    expect(headers.has('x-acting-user-token')).toBe(false);
+  }
+  expect(writes).toBeGreaterThan(0);
+}
+
 describe.each(FORMS)('pages named by %s', (_name, ref) => {
   it('opens a purchase link', async () => {
     setup(ref);
@@ -55,6 +69,7 @@ describe.each(FORMS)('pages named by %s', (_name, ref) => {
     expect(response.status).toBe(200);
     expect(cms.writes[0].body.lect._pointers).toEqual({ event: '7', mail_list: '12', guest: '34', ticket_type: '41' });
     expect(cms.find(41)!.lect.sold).toBe('2');
+    expectJobRequests(env.SERVICE_TOKEN_ORDERS, true);
     expect((await order({ ...body, ticket_type_id: ref(42) })).status).toBe(404); // another event's ticket
   });
 
@@ -65,6 +80,7 @@ describe.each(FORMS)('pages named by %s', (_name, ref) => {
     const signature = `t=${time},v1=${await signPayload('whsec', `${time}.${body}`)}`;
     expect((await call('/webhook/stripe', { method: 'POST', body, headers: { 'stripe-signature': signature } })).status).toBe(200);
     expect(cms.find(52)!.lect.status).toBe('paid');
+    expectJobRequests(env.SERVICE_TOKEN_STRIPE, false);
     expect(cms.find(34)!.lect).toMatchObject({ qrcode: 'TWAIT', status: 'confirmed' });
   });
 
@@ -110,7 +126,7 @@ describe('on a CMS with uuids', () => {
   const withUuids = () => cmsDouble([
     page(7, 'event'), page(12, 'mail_list', { _pointers: { event: '7' } }), page(34, 'guest', { email: 'ada@example.com', _pointers: { mail_list: '12' } }),
     page(41, 'ticket_type', { active: 'true', price: '1000', currency: 'hkd', _pointers: { event: '7' } }),
-  ], (url) => url.pathname.endsWith('/protocol') ? Response.json({ version: 1, modules: ['pages', 'uuids'] }) : undefined);
+  ], (url) => url.pathname.endsWith('/protocol') ? Response.json({ version: 1, modules: ['pages', 'uuids'], security: { version: 1, capabilities: ['scoped-service-identity'] } }) : undefined);
 
   it('places an order that names its pages by uuid', async () => {
     const cms = withUuids();

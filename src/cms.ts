@@ -55,14 +55,24 @@ export class CmsClient extends PageRefClient {
    * With a viewer, every call proves who is signed in, so the host shows only
    * the personal data they may see. Signed links and Stripe act for nobody.
    */
-  constructor(env: CmsClientEnv, viewer?: Viewer) {
+  constructor(env: CmsClientEnv, viewer?: Viewer, serviceToken?: string, publicOrder = false) {
+    if (viewer && serviceToken) throw new TypeError('acting_context_conflict');
     super({
+      serviceToken,
       cmsUrl: env.CMS_URL,
       pluginSecret: env.PLUGIN_SECRET,
       pluginId: PLUGIN_ID,
       // Every call carries the plugin secret, so a redirect is never followed.
       fetcher: (input, init) => {
         const headers = new Headers(init?.headers);
+        // A buyer's signed order authorizes writes, never disclosure. The
+        // verified payment webhook has a separate job identity.
+        if (publicOrder && serviceToken) {
+          const path = new URL(input instanceof Request ? input.url : input).pathname;
+          if (!init?.method || init.method === 'GET' || /\/pages\/(lookup|search|list-batch)$/.test(path)) {
+            headers.delete('x-cms-service-token');
+          }
+        }
         if (viewer) {
           headers.set('x-acting-user-id', viewer.id);
           headers.set('x-acting-user-token', viewer.token);
